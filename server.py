@@ -34,11 +34,11 @@ async def health(request):
     return web.json_response({"status": "ok"}, headers=cors_headers())
 
 
-async def options_handler(request):
-    return web.Response(status=204, headers=cors_headers())
-
-
 async def stream_video(request):
+    # Handle CORS preflight request
+    if request.method == "OPTIONS":
+        return web.Response(status=204, headers=cors_headers())
+
     try:
         message_id = int(request.match_info["message_id"])
     except ValueError:
@@ -128,8 +128,8 @@ def create_app():
     app.on_cleanup.append(on_cleanup)
     app.router.add_get("/", health)
     app.router.add_get("/health", health)
-    app.router.add_route("OPTIONS", "/stream/{message_id}", options_handler)
-    app.router.add_head("/stream/{message_id}", stream_video)
+    app.router.add_get("/stream/{message_id}", stream_video)
+    app.router.add_route("OPTIONS", "/stream/{message_id}", stream_video)
     return app
 
 
