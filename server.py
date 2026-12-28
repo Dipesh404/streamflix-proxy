@@ -44,74 +44,80 @@ async def stream_video(request):
     except ValueError:
         return web.Response(status=400, text="Invalid message_id", headers=cors_headers())
 
-    msg = await app_client.get_messages(BIN_CHANNEL, message_id)
-    if not msg or not (msg.video or msg.document):
-        return web.Response(status=404, text="Video not found", headers=cors_headers())
+    try:
+        msg = await app_client.get_messages(BIN_CHANNEL, message_id)
+        if not msg or not (msg.video or msg.document):
+            return web.Response(status=404, text="Video not found", headers=cors_headers())
 
-    media = msg.video or msg.document
-    file_size = media.file_size
-    mime_type = getattr(media, "mime_type", None) or mimetypes.guess_type(
-        getattr(media, "file_name", "video.mp4")
-    )[0] or "video/mp4"
+        media = msg.video or msg.document
+        file_size = media.file_size
+        mime_type = getattr(media, "mime_type", None) or mimetypes.guess_type(
+            getattr(media, "file_name", "video.mp4")
+        )[0] or "video/mp4"
 
-    range_header = request.headers.get("Range")
-    if range_header:
-        # Parse "bytes=start-end"
-        try:
-            range_val = range_header.strip().replace("bytes=", "")
-            parts = range_val.split("-")
-            start = int(parts[0]) if parts[0] else 0
-            end = int(parts[1]) if len(parts) > 1 and parts[1] else file_size - 1
-        except ValueError:
-            return web.Response(status=416, headers=cors_headers())
+        range_header = request.headers.get("Range")
+        if range_header:
+            try:
+                range_val = range_header.strip().replace("bytes=", "")
+                parts = range_val.split("-")
+                start = int(parts[0]) if parts[0] else 0
+                end = int(parts[1]) if len(parts) > 1 and parts[1] else file_size - 1
+            except ValueError:
+                return web.Response(status=416, headers=cors_headers())
 
-        if start >= file_size or end >= file_size or start > end:
-            return web.Response(
-                status=416,
-                headers={**cors_headers(), "Content-Range": f"bytes */{file_size}"},
-            )
-        status = 206
-    else:
-        start = 0
-        end = file_size - 1
-        status = 200
+            if start >= file_size or end >= file_size or start > end:
+                return web.Response(
+                    status=416,
+                    headers={**cors_headers(), "Content-Range": f"bytes */{file_size}"},
+                )
+            status = 206
+        else:
+            start = 0
+            end = file_size - 1
+            status = 200
 
-    content_length = end - start + 1
-    headers = {
-        **cors_headers(),
-        "Content-Type": mime_type,
-        "Accept-Ranges": "bytes",
-        "Content-Length": str(content_length),
-        "Content-Range": f"bytes {start}-{end}/{file_size}",
-        "Content-Disposition": "inline",
-    }
+        content_length = end - start + 1
+        headers = {
+            **cors_headers(),
+            "Content-Type": mime_type,
+            "Accept-Ranges": "bytes",
+            "Content-Length": str(content_length),
+            "Content-Range": f"bytes {start}-{end}/{file_size}",
+            "Content-Disposition": "inline",
+        }
 
-    response = web.StreamResponse(status=status, headers=headers)
-    await response.prepare(request)
+        response = web.StreamResponse(status=status, headers=headers)
+        await response.prepare(request)
 
-    if request.method == "HEAD":
+        if request.method == "HEAD":
+            return response
+
+        offset_chunks = start // CHUNK_SIZE
+        skip_bytes = start % CHUNK_SIZE
+        bytes_remaining = content_length
+
+        async for chunk in app_client.stream_media(msg, offset=offset_chunks):
+            if skip_bytes:
+                chunk = chunk[skip_bytes:]
+                skip_bytes = 0
+            if len(chunk) > bytes_remaining:
+                chunk = chunk[:bytes_remaining]
+            try:
+                await response.write(chunk)
+            except (ConnectionResetError, BrokenPipeError):
+                break
+            bytes_remaining -= len(chunk)
+            if bytes_remaining <= 0:
+                break
+
+        await response.write_eof()
         return response
-
-    offset_chunks = start // CHUNK_SIZE
-    skip_bytes = start % CHUNK_SIZE
-    bytes_remaining = content_length
-
-    async for chunk in app_client.stream_media(msg, offset=offset_chunks):
-        if skip_bytes:
-            chunk = chunk[skip_bytes:]
-            skip_bytes = 0
-        if len(chunk) > bytes_remaining:
-            chunk = chunk[:bytes_remaining]
-        try:
-            await response.write(chunk)
-        except (ConnectionResetError, BrokenPipeError):
-            break
-        bytes_remaining -= len(chunk)
-        if bytes_remaining <= 0:
-            break
-
-    await response.write_eof()
-    return response
+    except Exception as e:
+        return web.Response(
+            status=500,
+            text=f"Proxy Error: {type(e).__name__}: {e}",
+            headers=cors_headers(),
+        )
 
 
 async def on_startup(app):
