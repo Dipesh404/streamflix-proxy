@@ -4,10 +4,10 @@ from aiohttp import web
 from pyrogram import Client
 
 # Environment Variables (set these in Render.com or Hugging Face Spaces)
-API_ID = int(os.environ["38906805"])
-API_HASH = os.environ["08a343848f66eed825cdb4ac6d1839f5"]
-BOT_TOKEN = os.environ["9127402539:AAFoKHsOKzBC8Itbq7_P0OtDvb1KKFbf6O4"]
-BIN_CHANNEL = int(os.environ["-1005787201118"])  # e.g. -1001234567890
+API_ID = int(os.environ["API_ID"])
+API_HASH = os.environ["API_HASH"]
+BOT_TOKEN = os.environ["BOT_TOKEN"]
+BIN_CHANNEL = int(os.environ["BIN_CHANNEL"])
 PORT = int(os.environ.get("PORT", 8080))
 
 CHUNK_SIZE = 1024 * 1024  # 1 MB chunks for smooth seeking
