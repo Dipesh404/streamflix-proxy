@@ -129,7 +129,6 @@ def create_app():
     app.router.add_get("/", health)
     app.router.add_get("/health", health)
     app.router.add_route("OPTIONS", "/stream/{message_id}", options_handler)
-    app.router.add_get("/stream/{message_id}", stream_video)
     app.router.add_head("/stream/{message_id}", stream_video)
     return app
 
